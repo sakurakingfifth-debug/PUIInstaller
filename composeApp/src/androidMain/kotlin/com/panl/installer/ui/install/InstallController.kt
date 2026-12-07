@@ -421,7 +421,28 @@ class InstallController(
             // 模块 zip：里面是 module.prop 而不是 APK，走模块刷入这条状态。
             // 注意要排除 .apk —— 「APK 即模块」的包根目录也有 module.prop，
             // 直接当模块处理就跳过了「装应用 / 当模块」的选择（3.7.97 第一版就是这么错的）
-            val isApkFile = file.name.endsWith(".apk", true) || file.name.endsWith(".apk.1", true)
+            var isApkFile = file.name.endsWith(".apk", true) || file.name.endsWith(".apk.1", true)
+            // 没有 .apk 后缀不代表不是 APK：小布助手的更新包就是「一串哈希」命名的完整 APK，
+            // 里面 assets/plugin/*.apk 还带着 6 个插件。按后缀判定会把它当成「装着 6 个 APK 的 zip」，
+            // 于是主包被丢掉、插件单独装 → 全部失败（3.8.82 实测）。
+            if (!isApkFile) {
+                val looksLikeApk = withContext(Dispatchers.IO) {
+                    com.panl.installer.core.InnerApk.isApk(file)
+                }
+                if (looksLikeApk) {
+                    // PackageManager 解析不看后缀，但 SessionWriter 写会话时按文件名当文件名用，
+                    // 复制一份带 .apk 的副本更稳妥
+                    val renamed = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val out = File(activity.cacheDir, "staged-${System.currentTimeMillis()}.apk")
+                            file.copyTo(out, overwrite = true)
+                            out
+                        }.getOrElse { file }
+                    }
+                    if (renamed !== file) stagedFile = renamed
+                    isApkFile = true
+                }
+            }
             if (settings.moduleFlashEnabled && !isApkFile) {
                 val module = withContext(Dispatchers.IO) { com.panl.installer.core.ModuleInspector.inspect(file) }
                 if (module != null) {
@@ -1310,7 +1331,9 @@ class InstallController(
     ): BatchItem {
         // .apk 不算模块 zip：它可能自带 module.prop（「APK 即模块」），那就得先按 APK 解析，
         // 再让用户选装应用还是当模块刷
-        val isApkFile = file.name.endsWith(".apk", true) || file.name.endsWith(".apk.1", true)
+        // 和单个打开同一套判定：没有 .apk 后缀也可能是完整 APK（看根目录有没有 AndroidManifest.xml）
+        val isApkFile = file.name.endsWith(".apk", true) || file.name.endsWith(".apk.1", true) ||
+            withContext(Dispatchers.IO) { com.panl.installer.core.InnerApk.isApk(file) }
         if (settings.moduleFlashEnabled && !isApkFile) {
             val module = withContext(Dispatchers.IO) { com.panl.installer.core.ModuleInspector.inspect(file) }
             if (module != null) return BatchItem(uri, name, BatchKind.Module, module = module)
