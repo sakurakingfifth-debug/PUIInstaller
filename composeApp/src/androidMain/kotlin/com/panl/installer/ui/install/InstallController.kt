@@ -1327,6 +1327,17 @@ class InstallController(
             )
         return if (info == null) {
             BatchItem(uri, name, BatchKind.Unknown, note = tr("不是有效的安装包", "Not a valid APK"))
+        } else if (info.isSplit) {
+            // 分片（split）不能单独装：manifest 里没有 <application>，PMS 会 INSTALL_FAILED_INVALID_APK。
+            // 小布助手的更新包就是一堆 Qigsaw 插件分片，以前这里显示「不是有效的安装包」，误导性很强。
+            val hostLabel = info.installed?.label ?: info.packageName
+            BatchItem(
+                uri, name, BatchKind.Unknown,
+                note = tr(
+                    "$hostLabel 的分片，需与主包一起安装",
+                    "Split of $hostLabel — must be installed together with its base"
+                )
+            )
         } else {
             // 内嵌模块（拆分包不查，分片里不会带模块信息）
             val embedded =
