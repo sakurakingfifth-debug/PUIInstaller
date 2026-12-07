@@ -190,6 +190,13 @@ class InstallController(
             return
         }
 
+        // 排查第三方（小布助手等）传包问题时看这一行：action / 地址 / mime / 多选片段数
+        InstallerLog.record(
+            activity, "OPEN",
+            "intent action=${intent.action} data=${intent.data} type=${intent.type} " +
+                "clip=${intent.clipData?.itemCount ?: 0}"
+        )
+
         if (intent.action == ACTION_CONFIRM_INSTALL) {
             handleConfirmSession(intent)
             return
@@ -437,7 +444,11 @@ class InstallController(
                     com.panl.installer.core.InnerApk.list(activity, file)
                 }
                 if (inners.size >= 2) {
-                    InstallerLog.record(activity, "OPEN", "压缩包里有 ${inners.size} 个可装项，转批量")
+                    InstallerLog.record(
+                        activity, "OPEN",
+                        "压缩包里有 ${inners.size} 个可装项，转批量：" +
+                            inners.take(10).joinToString { "${it.name}(${it.length() / 1024}KB)" }
+                    )
                     inners.firstOrNull()?.parentFile?.let { batchDirs += it }
                     val items = inners.map { inspectStaged(it, it.name) }
                     state = InstallUiState.Batch(items, BatchPhase.Ready)
